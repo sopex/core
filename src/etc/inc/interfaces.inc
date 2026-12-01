@@ -871,7 +871,7 @@ function interface_reset($interface, $ifacecfg = false, $suspend = false)
     if (!empty($ifcfg['ipaddrv6'])) {
         if (!$suspend) {
             interfaces_addresses_flush($realifv6, 6, $ifconfig_details);
-        } elseif (!is_ipaddrv6($ifcfg['ipaddrv6'])) {
+        } elseif (!is_ipaddrv6($ifcfg['ipaddrv6']) && !in_array($ifcfg['ipaddrv6'], ['idassoc6', 'track6'])) {
             /* edge case: bring down a primary GUA, but not a link-local */
             list ($ip6) = _interfaces_primary_address6($interface, $ifconfig_details, false, false);
             if (!empty($ip6)) {
@@ -2272,7 +2272,10 @@ function interface_configure($verbose = false, $interface = 'wan', $reload = fal
         interfaces_addresses_flush($device, 4, $ifconfig_details);
     }
 
-    if (!empty($wancfg['ipaddrv6'])) {
+    $keep_track6 = $linkup && in_array($wancfg['ipaddrv6'] ?? 'none', ['idassoc6', 'track6']) &&
+        !empty(_interfaces_primary_address6($interface, $ifconfig_details, false, false)[0]);
+
+    if (!empty($wancfg['ipaddrv6']) && !$keep_track6) {
         interfaces_addresses_flush($realifv6, 6, $ifconfig_details);
     }
 
@@ -2437,7 +2440,7 @@ function interface_configure($verbose = false, $interface = 'wan', $reload = fal
             break;
         case 'idassoc6':
         case 'track6':
-            interface_track6_configure($interface, $wancfg, $reload || $linkup);
+            interface_track6_configure($interface, $wancfg, ($reload || $linkup) && !$keep_track6);
             break;
         case 'none':
             /* no extra changes: "no_dad" and "ifdisabled" are not touched esp. relevant for tunnels */
