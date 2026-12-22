@@ -111,28 +111,60 @@ class ServiceController extends ApiMutableServiceControllerBase
      */
     public function updateRulesAction($wait = null)
     {
-        $status = "failed";
+        $result = ['status' => 'failed'];
         if ($this->request->isPost()) {
             $backend = new Backend();
+            if (trim($backend->configdRun('ids update_status')) === 'running') {
+                return [
+                    'status' => 'failed',
+                    'status_msg' => gettext('Another rule update is already in progress.')
+                ];
+            }
             // we have to trigger a template reload to be sure we have the right download configuration
             // ideally we should only regenerate the download config, but that's not supported at the moment.
             // (not sure if it should be supported)
             $bckresult = trim($backend->configdRun('template reload OPNsense/IDS'));
 
             if ($bckresult == "OK") {
-                if ($wait != null) {
-                    $detach = true;
+                $detach = $wait != null;
+                $status = trim($backend->configdRun("ids update", $detach));
+                if (!$detach && $status === '') {
+                    $result['status_msg'] = gettext('The rule update timed out while waiting for completion and is still running in the background.');
+                } elseif ($status === 'Error (99)') {
+                    $result['status_msg'] = gettext('Another rule update is already in progress.');
                 } else {
-                    $detach = false;
+                    $result['status'] = $status;
                 }
-
-                $status = $backend->configdRun("ids update", $detach);
             } else {
-                $status = "template error";
+                $result['status'] = "template error";
             }
         }
 
-        return ["status" => $status];
+        return $result;
+    }
+
+    /**
+     * Retrieve rule update status
+     * @return array result status
+     * @throws \Exception when configd action fails
+     */
+    public function updateStatusAction()
+    {
+        $status = trim((new Backend())->configdRun('ids update_status'));
+        if ($status === 'running') {
+            return ['status' => 'running'];
+        } elseif ($status === 'done' || $status === 'idle') {
+            return ['status' => 'ok'];
+        } elseif (str_starts_with($status, 'error:')) {
+            $detail = substr($status, 6);
+            return [
+                'status' => 'failed',
+                'status_msg' => $detail === '99'
+                    ? gettext('Another rule update is already in progress.')
+                    : sprintf(gettext('Rule update failed (%s).'), $detail)
+            ];
+        }
+        return ['status' => 'failed', 'status_msg' => $status];
     }
 
     /**

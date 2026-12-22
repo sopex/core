@@ -175,7 +175,7 @@
                 message: "{{ lang._('After changing settings, please remember to apply them.') }}"
             },
             download_settings_tab: {
-                endpoint: '/api/ids/service/update_rules',
+                endpoint: '/api/ids/service/update_status',
                 message: "{{ lang._('After changing settings, please remember to apply in order to update the rulesets.') }}"
             },
             rule_tab: {
@@ -537,46 +537,88 @@
         /**
          * apply changes for active tab
          */
-        let applyTab = null;
+        const pendingApplyTabs = [];
+        let updateInFlight = null;
+        function pollRuleUpdate(dfObj) {
+            setTimeout(function () {
+                ajaxGet("/api/ids/service/update_status", {}, function (data, status) {
+                    if (status !== 'success') {
+                        updateInFlight = null;
+                        stdDialogInform("{{ lang._('Error') }}", "{{ lang._('Request Failed') }}", "{{ lang._('Close') }}", undefined, "danger");
+                        dfObj.reject();
+                    } else if (data && data['status'] === 'running') {
+                        pollRuleUpdate(dfObj);
+                    } else {
+                        updateInFlight = null;
+                        pendingApplyTabs.push('download_settings_tab');
+                        dfObj.resolve();
+                    }
+                });
+            }, 2000);
+        }
+
         $("#reconfigureAct").SimpleActionButton({
             onPreAction: function() {
                 const dfObj = new $.Deferred();
-                applyTab = activeTab;
-                if (applyTab === 'settings_tab') {
-                    saveFormToEndpoint("/api/ids/settings/set", 'frm_GeneralSettings', function () { dfObj.resolve(); }, true, function () { dfObj.reject(); });
-                } else if (applyTab === 'download_settings_tab') {
+                const tab = activeTab;
+                if (tab === 'settings_tab') {
+                    saveFormToEndpoint("/api/ids/settings/set", 'frm_GeneralSettings', function () {
+                        pendingApplyTabs.push(tab);
+                        dfObj.resolve();
+                    }, true, function () { dfObj.reject(); });
+                } else if (tab === 'download_settings_tab') {
+                    if (updateInFlight !== null) {
+                        return updateInFlight.then(function () {
+                            pendingApplyTabs.push(tab);
+                        });
+                    }
+                    const startUpdate = function () {
+                        ajaxCall("/api/ids/service/update_rules/1", {}, function (data, status) {
+                            if (status === 'success' && data && data['status'] && data['status'] !== 'failed' && data['status'] !== 'template error') {
+                                updateInFlight = dfObj;
+                                pollRuleUpdate(dfObj);
+                            } else {
+                                const msg = data && data['status_msg'] ? data['status_msg'] : (data && data['status'] ? data['status'] : "{{ lang._('Request Failed') }}");
+                                stdDialogInform("{{ lang._('Error reconfiguring IDS') }}", msg, "{{ lang._('Close') }}", undefined, "danger");
+                                dfObj.reject();
+                            }
+                        });
+                    };
                     const settings = {};
                     $(".rulesetprop").each(function(){
                         settings[$(this).data('id')] = $(this).val();
                     });
                     if (Object.keys(settings).length === 0) {
-                        return dfObj.resolve();
+                        startUpdate();
+                    } else {
+                        ajaxCall("/api/ids/settings/set_rulesetproperties", {'properties': settings}, function(data, status) {
+                            if (status === 'success' && data && data['result'] === 'saved') {
+                                startUpdate();
+                            } else {
+                                const msg = data && data['validations'] ? Object.values(data['validations']).join('<br/>') : "{{ lang._('Request Failed') }}";
+                                stdDialogInform("{{ lang._('Error') }}", msg, "{{ lang._('Close') }}", undefined, "danger");
+                                dfObj.reject();
+                            }
+                        });
                     }
-                    ajaxCall("/api/ids/settings/set_rulesetproperties", {'properties': settings}, function(data, status) {
-                        if (status === 'success' && data && data['result'] === 'saved') {
-                            dfObj.resolve();
-                        } else {
-                            const msg = data && data['validations'] ? Object.values(data['validations']).join('<br/>') : "{{ lang._('Request Failed') }}";
-                            stdDialogInform("{{ lang._('Error') }}", msg, "{{ lang._('Close') }}", undefined, "danger");
-                            dfObj.reject();
-                        }
-                    });
                 } else {
+                    pendingApplyTabs.push(tab);
                     dfObj.resolve();
                 }
                 return dfObj;
             },
             onAction: function(data, status) {
+                const tab = pendingApplyTabs.shift() || activeTab;
                 const dataStatus = (typeof data === 'object' && 'status' in data) ? String(data.status).toLowerCase().trim() : '';
                 if (status === 'success' && (dataStatus === '' || dataStatus === 'ok')) {
-                    dirtyTabs.delete(applyTab);
+                    dirtyTabs.delete(tab);
                     dirtyTabs.delete('rule_tab');
                     dirtyTabs.delete('userrules_tab');
                 }
-                if (applyTab === 'download_settings_tab') {
+                if (tab === 'download_settings_tab') {
                     $('#grid-rule-files').bootgrid('reload');
                 }
-                if (applyTab !== activeTab) {
+                if (tab !== activeTab) {
                     setTimeout(syncApplyAlert, 0);
                 }
             }
