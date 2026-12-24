@@ -1290,50 +1290,55 @@ class UIBootgrid {
         }
 
         // Rowcount
-        this.curRowCount = localStorage.getItem(`${this.persistenceID}-rowCount`) || this.options.rowCount[0];
+        const singleRowCount = this.options.rowCount.length === 1;
+        this.curRowCount = (!singleRowCount && localStorage.getItem(`${this.persistenceID}-rowCount`)) || this.options.rowCount[0];
         if (/^\+?(0|[1-9]\d*)$/.test(this.curRowCount)) {
             this.curRowCount = parseInt(this.curRowCount);
         } else {
             this.curRowCount = true;
         }
-        $(`#${this.id}-rowcount-text`).text(this.curRowCount === true ? this._translate('all') : this.curRowCount);
+        if (singleRowCount) {
+            $(`#${this.id}-rowcount-container`).remove();
+        } else {
+            $(`#${this.id}-rowcount-text`).text(this.curRowCount === true ? this._translate('all') : this.curRowCount);
 
-        this.options.rowCount.forEach((count) => {
-            let item = $(`
-                <li data-action="${count}"
-                    class="${count.toString() === this.curRowCount.toString() ? 'active' : ''}"
-                    aria-selected="${count.toString() === this.curRowCount.toString() ? 'true' : 'false'}">
-                    <a>${count === true ? this._translate('all') : count}</a>
-                </li>
-            `).on('click', (e) => {
-                e.preventDefault();
+            this.options.rowCount.forEach((count) => {
+                let item = $(`
+                    <li data-action="${count}"
+                        class="${count.toString() === this.curRowCount.toString() ? 'active' : ''}"
+                        aria-selected="${count.toString() === this.curRowCount.toString() ? 'true' : 'false'}">
+                        <a>${count === true ? this._translate('all') : count}</a>
+                    </li>
+                `).on('click', (e) => {
+                    e.preventDefault();
 
-                let target = $(e.currentTarget);
-                let newRowCount = target.data('action');
+                    let target = $(e.currentTarget);
+                    let newRowCount = target.data('action');
 
-                if (newRowCount !== this.curRowCount) {
-                    this.curRowCount = newRowCount;
-                    if (!this.options.ajax) {
-                        this.table.curRowCount = this.curRowCount;
+                    if (newRowCount !== this.curRowCount) {
+                        this.curRowCount = newRowCount;
+                        if (!this.options.ajax) {
+                            this.table.curRowCount = this.curRowCount;
+                        }
+                        localStorage.setItem(`${this.persistenceID}-rowCount`, this.curRowCount);
+                        this._setPersistence(true);
+                        this.table.setPageSize(newRowCount);
+
+                        $(`#${this.id}-rowcount-text`).text(newRowCount === true ? this._translate('all') : newRowCount);
+
+                        $.each($(`#${this.id}-rowcount-items li`), (i, value) => {
+                            let $li = $(value);
+                            let thisRowCount = $li.data('action');
+                            thisRowCount.toString() === this.curRowCount.toString() ?
+                                $li.addClass("active") && $li.attr('aria-selected', 'true') :
+                                $li.removeClass("active") && $li.attr('aria-selected', 'false')
+                        });
                     }
-                    localStorage.setItem(`${this.persistenceID}-rowCount`, this.curRowCount);
-                    this._setPersistence(true);
-                    this.table.setPageSize(newRowCount);
 
-                    $(`#${this.id}-rowcount-text`).text(newRowCount === true ? this._translate('all') : newRowCount);
-
-                    $.each($(`#${this.id}-rowcount-items li`), (i, value) => {
-                        let $li = $(value);
-                        let thisRowCount = $li.data('action');
-                        thisRowCount.toString() === this.curRowCount.toString() ?
-                            $li.addClass("active") && $li.attr('aria-selected', 'true') :
-                            $li.removeClass("active") && $li.attr('aria-selected', 'false')
-                    });
-                }
-
+                });
+                $(`#${this.id}-rowcount-items`).append(item);
             });
-            $(`#${this.id}-rowcount-items`).append(item);
-        });
+        }
 
         // Column selection handled after data load (see registerEvents)
 
@@ -1415,6 +1420,9 @@ class UIBootgrid {
         }
 
         $footerPrimary.after($commandContainer);
+        if (this.options.rowCount.length === 1 && this.curRowCount === true) {
+            $footerPrimary.hide();
+        }
 
         // if there are custom commands defined, inject them here
         if (this.customCommands !== null) {
