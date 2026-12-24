@@ -923,27 +923,48 @@ class UIBootgrid {
         });
 
         this.table.on('tableBuilt', () => {
+            let updatePageHeight = null;
             if (!this.options.disableScroll) {
                 const pageTarget = $('main.page-content')[0];
                 const tableTarget = $(`#${this.id} .tabulator-table`)[0];
                 this.pageHeight = pageTarget.clientHeight;
                 this.tableHeight = tableTarget.clientHeight;
+                let pageContentHeight = null;
 
-                const pageObserver = new ResizeObserver(debounce((entries) => {
-                    for (let entry of entries) {
-                        const topDistance = document.getElementById(this.id).getBoundingClientRect().top;
-                        let newHeight = entry.contentRect.height - topDistance;
-                        if (this.options.bottomReserveElement) {
-                            newHeight -= this.options.bottomReserveElement.getBoundingClientRect().height;
-                        }
+                updatePageHeight = () => {
+                    if (this.$maximizeModal || pageContentHeight === null) {
+                        return;
+                    }
+                    const gridEl = document.getElementById(this.id);
+                    if (!gridEl || gridEl.offsetParent === null) {
+                        return;
+                    }
+                    const topDistance = gridEl.getBoundingClientRect().top;
+                    let newHeight = pageContentHeight - topDistance;
+                    if (this.options.bottomReserveElement) {
+                        newHeight -= this.options.bottomReserveElement.getBoundingClientRect().height;
+                    }
 
-                        if (this.pageHeight != newHeight) {
-                            this.pageHeight = newHeight;
-                            this._onDimensionChange();
+                    if (this.pageHeight != newHeight) {
+                        this.pageHeight = newHeight;
+                        this._onDimensionChange();
+                    }
+                };
+
+                const schedulePageHeightUpdate = debounce(updatePageHeight);
+                const pageObserver = new ResizeObserver((entries) => {
+                    for (const entry of entries) {
+                        if (entry.target === pageTarget) {
+                            pageContentHeight = entry.contentRect.height;
                         }
                     }
-                }));
+                    schedulePageHeightUpdate();
+                });
                 pageObserver.observe(pageTarget);
+                const parentTarget = this.$element.parent()[0];
+                if (parentTarget && parentTarget !== pageTarget) {
+                    pageObserver.observe(parentTarget);
+                }
 
                 const tableObserver = new ResizeObserver(debounce((entries) => {
                     if (this.isScrolling) {
@@ -969,6 +990,9 @@ class UIBootgrid {
                         this.isVisible = isVisible;
                         if (isVisible) {
                             this.table.redraw();
+                            if (updatePageHeight) {
+                                updatePageHeight();
+                            }
                             this._scheduleDimensionChange();
                         }
                     }
@@ -1290,13 +1314,17 @@ class UIBootgrid {
         }
 
         // Rowcount
-        this.curRowCount = localStorage.getItem(`${this.persistenceID}-rowCount`) || this.options.rowCount[0];
+        const singleRowCount = this.options.rowCount.length === 1;
+        this.curRowCount = (!singleRowCount && localStorage.getItem(`${this.persistenceID}-rowCount`)) || this.options.rowCount[0];
         if (/^\+?(0|[1-9]\d*)$/.test(this.curRowCount)) {
             this.curRowCount = parseInt(this.curRowCount);
         } else {
             this.curRowCount = true;
         }
         $(`#${this.id}-rowcount-text`).text(this.curRowCount === true ? this._translate('all') : this.curRowCount);
+        if (singleRowCount) {
+            $(`#${this.id}-rowcount-container`).hide();
+        }
 
         this.options.rowCount.forEach((count) => {
             let item = $(`
@@ -1415,6 +1443,9 @@ class UIBootgrid {
         }
 
         $footerPrimary.after($commandContainer);
+        if (this.options.rowCount.length === 1 && this.curRowCount === true) {
+            $footerPrimary.hide();
+        }
 
         // if there are custom commands defined, inject them here
         if (this.customCommands !== null) {
