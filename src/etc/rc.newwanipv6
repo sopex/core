@@ -120,7 +120,7 @@ ifgroup_setup();
 $interfaces = array_keys(link_interface_to_track6($interface, true));
 array_unshift($interfaces, $interface);
 
-system_routing_configure(false, $interfaces, true, $family);
+system_routing_configure(false, $interfaces, false, $family);
 
 filter_configure_sync();
 

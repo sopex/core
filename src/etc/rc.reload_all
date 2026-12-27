@@ -51,8 +51,9 @@ system_timezone_configure(true);
 system_hostname_configure(true);
 system_resolver_configure(true);
 interfaces_configure(true);
-system_routing_configure(true);
+system_routing_configure(true, null, false);
 filter_configure_sync(true);
+plugins_configure('monitor', true);
 plugins_configure('local', true);
 plugins_configure('vpn', true);
 

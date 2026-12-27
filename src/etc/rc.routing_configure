@@ -49,8 +49,7 @@ if ($monitor_hook) {
     if ($monitor_file !== false) {
         file_put_contents($monitor_file, json_encode(
             return_gateways_status(),
-            JSON_PRETTY_PRINT,
-            JSON_UNESCAPED_UNICODE
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE
         ));
         putenv("OPNSENSE_MONITOR_FILE={$monitor_file}");
     }

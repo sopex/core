@@ -70,6 +70,7 @@ function dpinger_configure()
 {
     return [
         'monitor' => ['dpinger_configure_do:2'],
+        'newwanip' => ['dpinger_configure_if:3'],
     ];
 }
 
@@ -127,6 +128,29 @@ function dpinger_instances($extended = false)
     return $instances;
 }
 
+function dpinger_configure_if($verbose = false, $interface_map = null, $family = null)
+{
+    if (!plugins_argument_map($interface_map)) {
+        return;
+    }
+
+    $gwnames = !empty($interface_map) ? [] : null;
+
+    if (!empty($interface_map)) {
+        foreach ((new \OPNsense\Routing\Gateways())->gatewaysIndexedByName() as $name => $gateway) {
+            if ($family !== null && $family !== $gateway['ipprotocol']) {
+                continue;
+            }
+
+            if (in_array($gateway['interface'], $interface_map)) {
+                $gwnames[] = $name;
+            }
+        }
+    }
+
+    dpinger_configure_do($verbose, $gwnames);
+}
+
 function dpinger_configure_do($verbose = false, $gwname_map = null)
 {
     if (!plugins_argument_map($gwname_map)) {
@@ -160,7 +184,7 @@ function dpinger_configure_do($verbose = false, $gwname_map = null)
         foreach (['monitor', 'gateway'] as $key) {
             if (empty($gateway[$key])) {
                 log_msg("Skipping gateway {$name} due to empty '{$key}' property.", LOG_WARNING);
-                continue;
+                continue 2;
             }
         }
 
